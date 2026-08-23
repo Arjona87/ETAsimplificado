@@ -2082,10 +2082,19 @@
             </div>
             <div class="panel-cuerpo">
                 <div class="mun-intro">
-                    <span class="mun-kicker">Indicadores clave</span>
-                    <p>Cifras del último corte de cada fuente. Las tarjetas de Jalisco responden a los filtros de su propio panel.</p>
+                    <span class="mun-kicker">Nacional · SESNSP</span>
+                    <p>Víctimas de homicidio doloso por entidad, según los reportes diarios. Acumulado del año en curso.</p>
                 </div>
-                <div class="summary-cards" id="hdKpiCards">
+                <div class="summary-cards" id="hdKpiNac">
+                    <div class="sk sk-card"></div><div class="sk sk-card"></div>
+                    <div class="sk sk-card"></div><div class="sk sk-card"></div>
+                </div>
+
+                <div class="mun-intro" style="margin-top:20px">
+                    <span class="mun-kicker">Jalisco georreferenciado · IIEG y Fiscalía del Estado</span>
+                    <p>Registro con ubicación de cada hecho. Responde a los filtros del panel de Jalisco. <b>No es comparable con la cifra nacional</b>: mide un universo distinto.</p>
+                </div>
+                <div class="summary-cards" id="hdKpiJal">
                     <div class="sk sk-card"></div><div class="sk sk-card"></div>
                     <div class="sk sk-card"></div><div class="sk sk-card"></div>
                 </div>
@@ -9562,9 +9571,14 @@
             } else lec.textContent = 'Serie insuficiente para una lectura comparativa.';
         }
 
+        /* Cada fuente pinta su PROPIA fila, en su propio contenedor. Antes
+           compartían uno y la segunda llamada sobrescribía a la primera; ahora
+           no pueden pisarse, y el encabezado de cada bloque deja explícito de
+           qué universo habla cada cifra. El acento alterno reinicia en cada
+           fila para que ambas empiecen en azul. */
         function hdPintaKpisNac() {
-            const cont = document.getElementById('hdKpiCards');
-            if (!cont) return;
+            const cont = document.getElementById('hdKpiNac');
+            if (!cont || !hdEstado.nac) return;
             const d = hdEstado.nac.diario;
             const serie = d.fechas.map((_, i) => d.estados.reduce((a, e) => a + ((d.datos[e] || [])[i] || 0), 0));
             const total = serie.reduce((a, b) => a + b, 0);
@@ -9572,8 +9586,18 @@
             /* Semana contra semana: un día contra el previo es puro ruido.
                Los días de conciliación se excluyen de AMBAS ventanas para que
                la comparación no dependa de en qué semana cayó un cierre. */
+            /* Semana contra semana: un día contra el previo es puro ruido.
+               Dos precauciones:
+                 · La ventana se ancla al último día CON captura. Los días
+                   finales llegan en cero porque aún no se han capturado, y
+                   tomarlos compararía dos semanas vacías: la tarjeta se
+                   quedaba sin variación.
+                 · Los días de cierre mensual se excluyen de AMBAS ventanas,
+                   para que el resultado no dependa de en qué semana cayó uno. */
             let varia = null, etq = '';
-            const limpio = serie.map((v, i) => d.conciliacion[i] ? null : v).filter(v => v !== null);
+            let ult = serie.length - 1;
+            while (ult > 0 && serie[ult] === 0) ult--;
+            const limpio = serie.slice(0, ult + 1).filter((v, i) => !d.conciliacion[i]);
             if (limpio.length >= 14) {
                 const u = limpio.slice(-7).reduce((a, b) => a + b, 0);
                 const p = limpio.slice(-14, -7).reduce((a, b) => a + b, 0);
@@ -9581,23 +9605,22 @@
             }
             const acum = {};
             d.estados.forEach(e => acum[e] = (d.datos[e] || []).reduce((a, b) => a + (b || 0), 0));
-            const may = Object.entries(acum).sort((a, b) => b[1] - a[1])[0];
+            const orden = Object.entries(acum).sort((a, b) => b[1] - a[1]);
+            const may = orden[0];
             const jal = acum['Jalisco'] || 0;
-            const pos = Object.entries(acum).sort((a, b) => b[1] - a[1])
-                              .findIndex(x => x[0] === 'Jalisco') + 1;
+            const pos = orden.findIndex(x => x[0] === 'Jalisco') + 1;
+            const cierres = d.conciliacion.filter(Boolean).length;
 
             cont.innerHTML =
                 tarjetaKPI('Víctimas · nacional', hdNf(total),
                     `Acumulado de ${hdNf(d.fechas.length)} días reportados`, 0, false,
-                    { serie: serie.slice(-45).map((v, i, a) => v), varia, etqPeriodo: etq }) +
+                    { serie: serie.slice(0, ult + 1).slice(-45), varia, etqPeriodo: etq }) +
                 tarjetaKPI('Entidad con más víctimas', may ? esc(may[0]) : '—',
                     may ? `${hdNf(may[1])} víctimas · ${hdPct(may[1], total)} del total` : '', 1, true) +
                 tarjetaKPI('Jalisco', hdNf(jal),
                     pos ? `Lugar ${pos} de ${d.estados.length} · ${hdPct(jal, total)} del total` : '', 2) +
                 tarjetaKPI('Días con reporte', hdNf(d.fechas.length),
-                    hdEstado.nac.diario.conciliacion.filter(Boolean).length
-                        ? `${hdEstado.nac.diario.conciliacion.filter(Boolean).length} son cierres de mes`
-                        : 'Sin cierres detectados', 3);
+                    cierres ? `${cierres} son cierres de mes` : 'Sin cierres detectados', 3);
 
             const nota = document.getElementById('hdNotaPanorama');
             if (nota && d.fechas.length) nota.textContent = 'Corte nacional: ' +
@@ -9763,30 +9786,13 @@
             hdPintaSerie();
             hdPintaFosas();
             hdPintaHistorico();
-            hdPintaKpisNac();   // se recalcula con ambas fuentes en hdRenderJalisco
+            hdPintaKpisNac();
 
             observeReveal(document.getElementById('hdKpis'));
             observeReveal(document.getElementById('hdMapaNac'));
             observeReveal(document.getElementById('hdDiario'));
         }
 
-        function hdRenderCalidad() {
-            const el = document.getElementById('hdCalidadTexto');
-            if (!el || !hdEstado.nac) return;
-            const a = hdEstado.nac.audit;
-            el.className = 'mun-nota';
-            el.innerHTML = `<b>Hoja nacional.</b> Bloques reconocidos: ${esc(a.bloques.join(' · ')) || 'ninguno'}.` +
-                (a.fechasInvalidas ? ` ${hdNf(a.fechasInvalidas)} columnas de la cabecera diaria no tienen una fecha legible y se ignoran.` : '') +
-                `<br><br>El bloque de Jalisco georreferenciado se incorpora en la siguiente tanda.`;
-
-            const kp = document.getElementById('hdCalidadKpis');
-            if (kp) kp.innerHTML =
-                tarjetaKPI('Entidades leídas', hdNf(hdEstado.nac.diario.estados.length), 'Hoja nacional', 0) +
-                tarjetaKPI('Días con reporte', hdNf(hdEstado.nac.diario.fechas.length), 'Serie diaria del año', 1) +
-                tarjetaKPI('Días de cierre', hdNf(hdEstado.nac.diario.conciliacion.filter(Boolean).length),
-                    a.umbral ? `Umbral: ${hdNf(Math.round(a.umbral))} víctimas` : 'Sin umbral calculable', 2) +
-                tarjetaKPI('Meses del histórico', hdNf(hdEstado.nac.historico.etiquetas.length), 'Serie mensual continua', 3);
-        }
 
         /* Geometria municipal de Jalisco. Marco Geoestadistico del INEGI,
            simplificada con Douglas-Peucker a 0.003 grados (~333 m) y
@@ -10431,41 +10437,28 @@
             hdPintaKpisJal();
         }
 
-        /* Las tarjetas combinan las dos fuentes: dos del bloque nacional y dos
-           del de Jalisco, para que el panorama abra con ambos universos a la
-           vista y quede claro que son cifras distintas. */
         function hdPintaKpisJal() {
-            const cont = document.getElementById('hdKpiCards');
-            if (!cont || !hdEstado.nac || !hdEstado.geo) return;
-            const d = hdEstado.nac.diario;
-            const serieNac = d.fechas.map((_, i) => d.estados.reduce((a, e) => a + ((d.datos[e] || [])[i] || 0), 0));
-            const totalNac = serieNac.reduce((a, b) => a + b, 0);
-
-            let varia = null, etq = '';
-            const limpio = serieNac.filter((v, i) => !d.conciliacion[i]);
-            if (limpio.length >= 14) {
-                const u = limpio.slice(-7).reduce((a, b) => a + b, 0);
-                const p = limpio.slice(-14, -7).reduce((a, b) => a + b, 0);
-                if (p > 0) { varia = { dif: u - p, pct: (u - p) / p * 100 }; etq = 'vs. 7 días previos'; }
-            }
-
+            const cont = document.getElementById('hdKpiJal');
+            if (!cont || !hdEstado.geo) return;
             const regs = hdFiltra();
             const anios = hdEstado.geo.anios;
             const serieJal = anios.map(a => regs.filter(r => r.anio === a).length);
             const conGeo = regs.filter(r => r.lat !== null).length;
             const munTop = hdMayores(hdAgrupa(regs, 'municipio'), 1)[0];
             const amg = regs.filter(r => r.zona === 'AMG').length;
+            const total = hdEstado.geo.registros.length;
 
             cont.innerHTML =
-                tarjetaKPI('Víctimas · nacional', hdNf(totalNac),
-                    `SESNSP · acumulado de ${hdNf(d.fechas.length)} días`, 0, false,
-                    { serie: serieNac.slice(-45), varia, etqPeriodo: etq }) +
-                tarjetaKPI('Jalisco · georreferenciado', hdNf(regs.length),
-                    `IIEG · ${hdNf(conGeo)} con coordenada utilizable`, 1, false, { serie: serieJal }) +
+                tarjetaKPI('Homicidios en el filtro', hdNf(regs.length),
+                    regs.length === total ? 'Serie completa del registro'
+                                          : `de ${hdNf(total)} registros disponibles`, 0, false,
+                    { serie: serieJal }) +
                 tarjetaKPI('Municipio con más casos', munTop ? esc(munTop[0]) : '—',
-                    munTop ? `${hdNf(munTop[1])} casos · ${hdPct(munTop[1], regs.length)} del filtro` : '', 2, true) +
+                    munTop ? `${hdNf(munTop[1])} casos · ${hdPct(munTop[1], regs.length)} del filtro` : '', 1, true) +
                 tarjetaKPI('Concentración metropolitana', hdPct(amg, regs.length),
-                    `${hdNf(amg)} casos en el AMG`, 3);
+                    `${hdNf(amg)} casos en el AMG`, 2) +
+                tarjetaKPI('Con coordenada utilizable', hdNf(conGeo),
+                    `${hdPct(conGeo, regs.length)} del filtro se puede mapear`, 3);
         }
 
         function hdRenderJalisco() {
